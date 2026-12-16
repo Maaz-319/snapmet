@@ -90,4 +90,34 @@ void main() {
       expect(readSevenSegment(photo)?.digits, '000010');
     },
   );
+
+  test('reads a display photographed at a slight angle', () {
+    for (final degrees in [-7, -4, 4, 7]) {
+      for (final bright in [false, true]) {
+        final display = screen('012347', bright: bright);
+        final bg = display.getPixel(2, 2);
+        // Pad with the display background so rotation leaves no black corners.
+        final canvas = img.Image(width: 760, height: 420);
+        img.fill(canvas, color: bg);
+        img.compositeImage(canvas, display, dstX: 97, dstY: 141);
+        final rotated = img.copyRotate(
+          canvas,
+          angle: degrees,
+          interpolation: img.Interpolation.linear,
+        );
+        final crop = img.copyCrop(
+          rotated,
+          x: (rotated.width - 640) ~/ 2,
+          y: (rotated.height - 280) ~/ 2,
+          width: 640,
+          height: 280,
+        );
+        expect(
+          readSevenSegment(crop)?.digits,
+          '012347',
+          reason: '$degrees° bright: $bright',
+        );
+      }
+    }
+  });
 }

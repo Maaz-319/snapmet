@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snapmeter/domain.dart';
 
@@ -134,5 +136,81 @@ void main() {
     const other = TextRegion('54321', insideGuide: true);
     expect(extract([reading, reading], const []).tier, Tier.medium);
     expect(extract([reading, reading, other], const []).tier, Tier.low);
+  });
+
+  group('angled photos', () {
+    test('a row ML Kit split into pieces is rejoined', () {
+      final result = extract(const [
+        TextRegion(
+          '0012',
+          insideGuide: true,
+          area: 6000,
+          bounds: Rectangle(100, 100, 120, 50),
+        ),
+        // Slightly lower, as on a tilted display.
+        TextRegion(
+          '345',
+          insideGuide: true,
+          area: 4500,
+          bounds: Rectangle(232, 109, 90, 50),
+        ),
+      ], const []);
+      expect(result.value, '0012345');
+      expect(result.tier, Tier.medium);
+    });
+
+    test('pieces on different rows are not joined', () {
+      final result = extract(const [
+        TextRegion(
+          '0012',
+          insideGuide: true,
+          area: 6000,
+          bounds: Rectangle(100, 100, 120, 50),
+        ),
+        TextRegion(
+          '345',
+          insideGuide: true,
+          area: 4500,
+          bounds: Rectangle(232, 190, 90, 50),
+        ),
+      ], const []);
+      expect(result.value, isNot('0012345'));
+    });
+
+    test('a fragment of the reading does not make it LOW', () {
+      final result = extract(const [
+        TextRegion('12345', insideGuide: true, area: 9000),
+        TextRegion('2345', insideGuide: true, area: 2000),
+      ], const []);
+      expect(result.value, '12345');
+      expect(result.tier, Tier.medium);
+    });
+
+    test('a much smaller second number only costs one point', () {
+      final result = extract(const [
+        TextRegion('12345', insideGuide: true, area: 9000),
+        TextRegion('7788', insideGuide: true, area: 1500),
+      ], const []);
+      expect(result.value, '12345');
+      expect(result.score, 3);
+      expect(result.candidates, ['12345', '7788']);
+    });
+
+    test('spaces ML Kit adds inside a row are removed', () {
+      for (final text in ['00 1234', '001 234 5', '0 0 1 2 3 4']) {
+        expect(
+          extract([TextRegion(text, insideGuide: true)], const []).value,
+          text.replaceAll(' ', ''),
+          reason: text,
+        );
+      }
+      // Two long groups are two separate numbers.
+      expect(
+        extract(const [
+          TextRegion('2024 0512', insideGuide: true),
+        ], const []).value,
+        isNot('20240512'),
+      );
+    });
   });
 }

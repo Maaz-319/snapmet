@@ -201,6 +201,7 @@ class MeterScanner {
     final first = extract(regions, meters);
     final segment = await segmentTask;
     var reading = first;
+    final ocrValues = {...first.candidates};
     RecognizedText? cropText;
     if (first.tier == Tier.low && crop != null) {
       try {
@@ -215,6 +216,7 @@ class MeterScanner {
           ...regions.map((r) => TextRegion(r.text, insideGuide: false)),
           ...textRegions(cropText, null),
         ], meters);
+        ocrValues.addAll(retry.candidates);
         if (retry.tier != Tier.low) {
           reading = Extraction(retry.value, retry.serial, retry.meter, 4);
         }
@@ -224,19 +226,38 @@ class MeterScanner {
     Extraction failed(ScanIssue issue) =>
         Extraction(null, reading.serial, reading.meter, 0, issue: issue);
     // The seven-segment reader only confirms an OCR reading. On its own it
-    // can turn ordinary printed digits into a confident, wrong number.
-    if (reading.tier != Tier.low) {
-      if (segment == null) return reading;
-      if (reading.value != segment.digits) {
-        return failed(ScanIssue.conflictingReadings);
-      }
+    // can turn ordinary printed digits into a confident, wrong number. When
+    // both independent readers land on the same digits, that is the strongest
+    // evidence the app has, even if OCR alone was unsure.
+    String plain(String v) => v.replaceAll('.', '');
+    if (segment != null &&
+        ocrValues.any((v) => plain(v) == plain(segment.digits))) {
       return Extraction(
         segment.digits,
         reading.serial,
         reading.meter,
-        reading.tier == Tier.high ? reading.score : 4,
+        max(reading.score, Extraction.highThreshold),
         bounds: reading.bounds,
         fromSegments: true,
+        candidates: [...ocrValues],
+      );
+    }
+    if (reading.tier != Tier.low) {
+      if (segment == null) return reading;
+      // An angled photo can trip the segment reader on one digit. Keep the
+      // OCR value but make the reader check it, rather than forcing a retake.
+      // A different digit count means one reader missed part of the row.
+      if (digitCount(reading.value!) != digitCount(segment.digits) &&
+          reading.tier != Tier.high) {
+        return failed(ScanIssue.conflictingReadings);
+      }
+      return Extraction(
+        reading.value,
+        reading.serial,
+        reading.meter,
+        Extraction.highThreshold - 1,
+        bounds: reading.bounds,
+        candidates: reading.candidates,
       );
     }
     if (processingFailed || crop == null) {

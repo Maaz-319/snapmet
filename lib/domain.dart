@@ -134,8 +134,11 @@ class Extraction {
     this.bounds,
     this.issue,
     this.fromSegments = false,
+    this.candidates = const [],
   });
   final String? value, serial;
+  /// Every plausible reading OCR found inside the guide, best first.
+  final List<String> candidates;
   final Meter? meter;
   final int score;
   final ScanIssue? issue;
@@ -176,7 +179,50 @@ Meter? matchMeter(String serial, Iterable<Meter> meters) {
   return null;
 }
 
+final _digitish = RegExp(r'^[0-9OILSB]+(?:[.,][0-9OILSB]+)?$');
+
+/// ML Kit often splits a tilted or widely spaced LCD row into several lines
+/// ("0012" and "345"). Rebuild rows from pieces of similar height that sit
+/// side by side, so the full reading is a candidate of its own.
+List<TextRegion> joinRowPieces(Iterable<TextRegion> regions) {
+  String clean(TextRegion r) => r.text.toUpperCase().replaceAll(RegExp(r'\s'), '');
+  final pieces = [
+    for (final r in regions)
+      if (r.insideGuide && r.bounds != null && _digitish.hasMatch(clean(r))) r,
+  ]..sort((a, b) => a.bounds!.left.compareTo(b.bounds!.left));
+  final rows = <TextRegion>[];
+  for (var i = 0; i < pieces.length; i++) {
+    var last = pieces[i].bounds!;
+    var box = last;
+    var text = clean(pieces[i]);
+    var area = pieces[i].area;
+    var parts = 1;
+    for (var j = i + 1; j < pieces.length; j++) {
+      final next = pieces[j].bounds!;
+      final tall = max(last.height, next.height);
+      final sameRow =
+          min(last.height, next.height) >= tall * .6 &&
+          ((last.top + last.height / 2) - (next.top + next.height / 2)).abs() <=
+              tall * .5;
+      if (!sameRow) continue;
+      final gap = next.left - (last.left + last.width);
+      if (next.left < last.left + last.width * .5 || gap > tall * 1.2) break;
+      text += clean(pieces[j]);
+      box = box.boundingBox(next);
+      area += pieces[j].area;
+      last = next;
+      parts++;
+    }
+    final count = RegExp(r'[0-9OILSB]').allMatches(text).length;
+    if (parts > 1 && count >= 4 && count <= 8 && _digitish.hasMatch(text)) {
+      rows.add(TextRegion(text, insideGuide: true, area: area, bounds: box));
+    }
+  }
+  return rows;
+}
+
 Extraction extract(Iterable<TextRegion> regions, Iterable<Meter> meters) {
+  regions = [...regions, ...joinRowPieces(regions)];
   String? serial;
   Meter? meter;
   final allText = regions.map((r) => r.text.toUpperCase()).join('\n');
@@ -234,7 +280,12 @@ Extraction extract(Iterable<TextRegion> regions, Iterable<Meter> meters) {
           : ' ';
     });
     final spaced = line.trim();
-    if (RegExp(r'^[0-9OILSB](?:[ \u00a0]+[0-9OILSB]){3,7}$').hasMatch(spaced) ||
+    // ML Kit adds spaces inside LCD rows, mostly around a narrow 1.
+    if ((RegExp(r'^[0-9OILSB]+(?:[ \u00a0]+[0-9OILSB]+){1,7}$').hasMatch(spaced) &&
+            spaced.replaceAll(RegExp(r'\s'), '').length <= 8 &&
+            // Two long groups are two numbers, not one spaced-out row.
+            spaced.split(RegExp(r'\s+')).where((g) => g.length >= 4).length <=
+                1) ||
         RegExp(r'^\d{1,3}[ \u00a0]+\d{3}(?:\.\d+)?$').hasMatch(spaced)) {
       line = spaced.replaceAll(RegExp(r'\s+'), '');
     }
@@ -281,13 +332,31 @@ Extraction extract(Iterable<TextRegion> regions, Iterable<Meter> meters) {
     return b.area.compareTo(a.area);
   });
   final best = values.first;
+  // Pieces of the best reading (an angled row read twice) are not rivals.
+  final rivals = [
+    for (final v in values.skip(1))
+      if (!best.value.replaceAll('.', '').contains(v.value.replaceAll('.', '')))
+        v,
+  ];
+  final dominance = rivals.isEmpty
+      ? 2
+      : rivals.every((v) => v.area > 0 && v.area * 2 <= best.area)
+      ? 1
+      : 0;
   final score =
-      (values.length == 1 ? 2 : 0) +
+      dominance +
       ((meter == null || meter.digits == digitCount(best.value)) ? 1 : 0) +
       (best.clean ? 1 : 0) +
       (meter != null && double.parse(best.value) >= meter.previous ? 1 : 0) +
       (meter != null ? 1 : 0);
-  return Extraction(best.value, serial, meter, score, bounds: best.bounds);
+  return Extraction(
+    best.value,
+    serial,
+    meter,
+    score,
+    bounds: best.bounds,
+    candidates: [for (final v in values) v.value],
+  );
 }
 
 class Reader {

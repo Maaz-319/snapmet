@@ -286,6 +286,56 @@ SegmentResult? _readBand(_Ink ink, Int32List columns, int displayHeight) {
   return best;
 }
 
+/// Slope (dy per dx) of the text rows in [gray], or 0 when it looks level.
+/// Picks the vertical shear that gives the sharpest row profile, which is
+/// independent of display polarity. Covers roughly ±11 degrees.
+double estimateSkew(Uint8List gray, int w, int h) {
+  if (w < 40 || h < 24) return 0;
+  final split = grayLevels(gray, w, 0, h).split;
+  final x0 = w ~/ 8, x1 = w - w ~/ 8;
+  final rows = Int32List(h);
+  double sharpness(double t) {
+    rows.fillRange(0, h, 0);
+    for (var x = x0; x < x1; x += 2) {
+      final dy = ((x - w / 2) * t).round();
+      for (var y = 0; y < h; y++) {
+        if (gray[(y + dy).clamp(0, h - 1) * w + x] <= split) rows[y]++;
+      }
+    }
+    var s = 0.0;
+    for (var y = 1; y < h; y++) {
+      final d = rows[y] - rows[y - 1];
+      s += d * d;
+    }
+    return s;
+  }
+
+  final level = sharpness(0);
+  var best = 0.0, bestScore = level;
+  for (var i = 1; i <= 8; i++) {
+    for (final t in [i * .025, -i * .025]) {
+      final s = sharpness(t);
+      if (s > bestScore) {
+        bestScore = s;
+        best = t;
+      }
+    }
+  }
+  // Only correct a clear tilt, so level photos are processed exactly as before.
+  return bestScore > level * 1.15 ? best : 0;
+}
+
+Uint8List _shear(Uint8List gray, int w, int h, double t) {
+  final out = Uint8List(w * h);
+  for (var x = 0; x < w; x++) {
+    final dy = ((x - w / 2) * t).round();
+    for (var y = 0; y < h; y++) {
+      out[y * w + x] = gray[(y + dy).clamp(0, h - 1) * w + x];
+    }
+  }
+  return out;
+}
+
 /// Reads horizontally framed digital displays. Works on pixels, without an OCR service.
 SegmentResult? readSevenSegment(img.Image input) {
   final src = input.width > 620
@@ -297,13 +347,17 @@ SegmentResult? readSevenSegment(img.Image input) {
       : input;
   final w = src.width, h = src.height;
   if (w < 60 || h < 24) return null;
-  final gray = Uint8List(w * h);
+  var gray = Uint8List(w * h);
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
       final p = src.getPixel(x, y);
       gray[y * w + x] = (p.r * .299 + p.g * .587 + p.b * .114).round();
     }
   }
+  // A phone held at a slight angle tilts the digit row. Level it first, or
+  // the per-digit alignment checks below reject an otherwise clear display.
+  final skew = estimateSkew(gray, w, h);
+  if (skew != 0) gray = _shear(gray, w, h, skew);
   // A portrait preview includes space above and below the horizontal LCD.
   // Size the search bands from the display width, then slide over the full
   // guide so off-centre rows get the same treatment as centred ones.
@@ -351,7 +405,8 @@ SegmentResult? readSevenSegment(img.Image input) {
     final columns = Int32List(w);
     for (final threshold in {l.split, l.split + step, l.split - step}) {
       for (final bright in [false, true]) {
-        for (final slope in [0.0, .14, -.14]) {
+        // A rotated row also leans its vertical strokes by the same angle.
+        for (final slope in [0.0, .14, -.14, if (skew != 0) -skew]) {
           // Build the column projection in the same pass as the mask.
           mask.fillRange(0, mask.length, 0);
           columns.fillRange(0, w, 0);

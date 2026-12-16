@@ -179,7 +179,40 @@ void main() {
     expect(inputs, ['file', 'bitmap']);
     expect(result.value, '000007');
     expect(result.fromSegments, isTrue);
-    expect(result.tier, isNot(Tier.low));
+    // Two independent readers agreeing is enough for HIGH.
+    expect(result.tier, Tier.high);
+  });
+
+  test('a same-length disagreement is kept for the reader to check', () async {
+    respond = (_) => recognised('000001');
+    final result = await scanner.readMeter(
+      'test.jpg',
+      photo(lcd: '000007', width: 574),
+      [],
+    );
+    expect(result.issue, isNull);
+    expect(result.value, '000001');
+    expect(result.tier, Tier.medium);
+  });
+
+  test('OCR that finds the segment digits among other numbers is accepted',
+      () async {
+    respond = (image) => image['type'] == 'bitmap'
+        ? {
+            'text': '',
+            'blocks': [
+              recognised('000007', top: 160)['blocks'],
+              recognised('4521', top: 260)['blocks'],
+            ].expand((b) => b as List).toList(),
+          }
+        : {'text': '', 'blocks': []};
+    final result = await scanner.readMeter(
+      'test.jpg',
+      photo(lcd: '000007', width: 574),
+      [],
+    );
+    expect(result.value, '000007');
+    expect(result.tier, Tier.high);
   });
 
   group('preprocessDisplay', () {
