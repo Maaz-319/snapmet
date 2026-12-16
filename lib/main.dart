@@ -427,6 +427,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         selectedIcon: Icon(Icons.person),
         label: 'Profile',
       ),
+      NavigationDestination(
+        icon: Icon(Icons.info_outline),
+        selectedIcon: Icon(Icons.info),
+        label: 'About',
+      ),
     ],
   );
 
@@ -434,6 +439,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   Widget build(BuildContext context) => switch (page) {
     1 => HistoryPage(state: state, nav: nav(), onScan: openCamera),
     2 => ProfilePage(state: state, nav: nav()),
+    3 => AboutPage(nav: nav()),
     _ => FramePage(
       bottomNav: nav(),
       content: Column(
@@ -442,60 +448,31 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           Row(
             children: [
               const Expanded(child: Brand(compact: true)),
-              if (state.local)
-                const Status('On device', Icons.phone_android)
-              else
-                connectionBadge(state.online),
+              if (!state.local) connectionBadge(state.online),
             ],
           ),
-          const SizedBox(height: 25),
-          eyebrow('FIELD WORKSPACE', color: green),
-          const SizedBox(height: 6),
+          const SizedBox(height: 28),
           title(
             state.local
                 ? 'Ready to scan'
                 : 'Hi, ${state.reader!.name.split(' ').first}.',
             size: 38,
           ),
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              const Icon(Icons.place_outlined, color: muted, size: 17),
-              const SizedBox(width: 5),
-              Flexible(child: copy(state.reader!.area)),
-              if (state.demo) ...[
-                const SizedBox(width: 8),
-                const Status('Demo', Icons.science_outlined),
-              ],
-            ],
-          ),
-          const SizedBox(height: 21),
-          Panel(
-            color: forest,
-            borderColor: forest,
-            padding: const EdgeInsets.fromLTRB(17, 15, 12, 15),
-            child: Row(
+          if (state.reader!.area.isNotEmpty || state.demo) ...[
+            const SizedBox(height: 5),
+            Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      eyebrow('SHIFT OVERVIEW', color: lime),
-                      const SizedBox(height: 8),
-                      title('Today\'s readings', size: 25, color: Colors.white),
-                      const SizedBox(height: 5),
-                      copy(
-                        'Your progress on this device.',
-                        color: const Color(0xffd8eae0),
-                      ),
-                    ],
-                  ),
-                ),
-                const DashArt(),
+                if (state.reader!.area.isNotEmpty) ...[
+                  const Icon(Icons.place_outlined, color: muted, size: 17),
+                  const SizedBox(width: 5),
+                  Flexible(child: copy(state.reader!.area)),
+                  const SizedBox(width: 8),
+                ],
+                if (state.demo) const Status('Demo', Icons.science_outlined),
               ],
             ),
-          ),
-          const SizedBox(height: 11),
+          ],
+          const SizedBox(height: 24),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -604,7 +581,11 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 12),
                 title(reader.name, size: 27),
                 const SizedBox(height: 5),
-                copy('${reader.employee}  ·  ${reader.area}'),
+                copy(
+                  reader.area.isEmpty
+                      ? reader.employee
+                      : '${reader.employee}  ·  ${reader.area}',
+                ),
               ],
             ),
           ),
@@ -612,7 +593,7 @@ class ProfilePage extends StatelessWidget {
           if (state.local)
             const Notice(
               'Local storage',
-              'Photos and readings stay in SnapMeter on this phone. This build is not connected to a sync server.',
+              'Photos and readings stay in SnapMeter on this phone.',
               Icons.phone_android,
             )
           else
@@ -671,4 +652,50 @@ class ProfilePage extends StatelessWidget {
             }, icon: Icons.logout),
     );
   }
+}
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key, required this.nav});
+  final Widget nav;
+
+  static const team = [
+    ('Maaz Bin Asif', 'BCSF24M007'),
+    ('Hafiz ABD', 'BCSF24M021'),
+    ('Ahmed Raza', 'BCSF24M033'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => FramePage(
+    heading: 'About',
+    canGoBack: false,
+    bottomNav: nav,
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        copy(
+          'SnapMeter is our HCI course project. '
+          'Meter readers in Pakistan take a photo of every meter and then type the reading in by hand, which is slow and easy to get wrong. '
+          'With SnapMeter you take one photo and the app reads the units and the meter number for you. '
+          'You check it, save it, and move on to the next house. '
+          'It works offline too and syncs when you are back online.',
+        ),
+        const SizedBox(height: 24),
+        eyebrow('MADE BY'),
+        const SizedBox(height: 8),
+        Panel(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            children: [
+              for (final (name, roll) in team)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(name),
+                  trailing: Text(roll),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -172,7 +172,7 @@ class AppState extends ChangeNotifier {
             'offline-device',
             'LOCAL',
             'Local reader',
-            'Live camera · No account needed',
+            '',
           ),
         );
         return;
