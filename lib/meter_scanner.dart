@@ -60,7 +60,10 @@ PreparedDisplay prepareDisplay(Frame frame) {
   }
 }
 
-InputImage displayBitmap(img.Image crop) {
+/// Turns the display crop into clean dark-on-white digits for ML Kit.
+/// Blurring first merges the gaps between LCD segments into solid strokes,
+/// which ML Kit reads far more reliably than separate bars.
+img.Image preprocessDisplay(img.Image crop) {
   if (crop.width < 1000 || crop.width > 1600) {
     crop = img.copyResize(
       crop,
@@ -69,12 +72,44 @@ InputImage displayBitmap(img.Image crop) {
           ? img.Interpolation.linear
           : img.Interpolation.average,
     );
+  } else {
+    crop = img.Image.from(crop);
   }
   img.adjustColor(crop, saturation: 0, contrast: 1.25);
+  img.gaussianBlur(crop, radius: max(1, (crop.height * .012).round()));
+  final w = crop.width, h = crop.height;
+  final gray = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = crop.getPixel(x, y);
+      gray[y * w + x] = (p.r * .299 + p.g * .587 + p.b * .114).round();
+    }
+  }
+  final split = grayLevels(gray, w, 0, h).split;
+  var dark = 0;
+  for (final v in gray) {
+    if (v <= split) dark++;
+  }
+  // Digits cover less area than the background. A mostly dark crop means a
+  // backlit or inverted display, so the bright pixels are the digits.
+  final digitsAreDark = dark <= gray.length / 2;
+  final out = img.Image(width: w, height: h, numChannels: 4);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final isDigit = (gray[y * w + x] <= split) == digitsAreDark;
+      final c = isDigit ? 0 : 255;
+      out.setPixelRgba(x, y, c, c, c, 255);
+    }
+  }
+  return out;
+}
+
+InputImage displayBitmap(img.Image crop) {
+  final clean = preprocessDisplay(crop);
   return InputImage.fromBitmap(
-    bitmap: crop.getBytes(order: img.ChannelOrder.rgba),
-    width: crop.width,
-    height: crop.height,
+    bitmap: clean.getBytes(order: img.ChannelOrder.rgba),
+    width: clean.width,
+    height: clean.height,
   );
 }
 
@@ -188,24 +223,22 @@ class MeterScanner {
 
     Extraction failed(ScanIssue issue) =>
         Extraction(null, reading.serial, reading.meter, 0, issue: issue);
-    if (segment != null) {
-      if (reading.tier != Tier.low && reading.value != segment.digits) {
+    // The seven-segment reader only confirms an OCR reading. On its own it
+    // can turn ordinary printed digits into a confident, wrong number.
+    if (reading.tier != Tier.low) {
+      if (segment == null) return reading;
+      if (reading.value != segment.digits) {
         return failed(ScanIssue.conflictingReadings);
-      }
-      if (reading.tier == Tier.low &&
-          reading.meter != null &&
-          reading.meter!.digits != digitCount(segment.digits)) {
-        return failed(ScanIssue.textOnly);
       }
       return Extraction(
         segment.digits,
         reading.serial,
         reading.meter,
         reading.tier == Tier.high ? reading.score : 4,
+        bounds: reading.bounds,
         fromSegments: true,
       );
     }
-    if (reading.tier != Tier.low) return reading;
     if (processingFailed || crop == null) {
       return failed(ScanIssue.processingFailed);
     }
@@ -219,6 +252,7 @@ class MeterScanner {
         TextRegion(r.text, area: r.area, insideGuide: true),
     ], meters);
     if (outside.tier != Tier.low) return failed(ScanIssue.outsideFrame);
+    if (segment != null) return failed(ScanIssue.segmentsUnconfirmed);
     final sawText =
         regions.any((r) => r.insideGuide && r.text.trim().isNotEmpty) ||
         (cropText?.text.trim().isNotEmpty ?? false);

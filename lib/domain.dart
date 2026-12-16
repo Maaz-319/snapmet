@@ -117,6 +117,7 @@ enum ScanIssue {
   unreadable,
   outsideFrame,
   textOnly,
+  segmentsUnconfirmed,
   engineUnavailable,
   timedOut,
   processingFailed,

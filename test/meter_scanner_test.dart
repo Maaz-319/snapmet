@@ -139,26 +139,72 @@ void main() {
     );
   });
 
-  test(
-    'reads real LCDs inside a portrait JPEG even when both OCR calls fail',
-    () async {
-      for (final (lcd, width, expected) in [
-        ('000007', 574, '000007'),
-        ('000007', 510, '000007'),
-        ('000010', 638, '000010'),
-        ('blue-wide', 574, '000007'),
-      ]) {
-        final result = await scanner.readMeter(
-          'test.jpg',
-          photo(lcd: lcd, width: width),
-          [],
-        );
-        expect(result.value, expected, reason: '$lcd width $width');
-        expect(result.fromSegments, isTrue);
-        expect(result.tier, Tier.medium);
+  test('a seven-segment read alone is never accepted as the reading', () async {
+    respond = (_) => {'text': '', 'blocks': []};
+    for (final (lcd, width) in [
+      ('000007', 574),
+      ('000010', 638),
+      ('blue-wide', 574),
+    ]) {
+      final result = await scanner.readMeter(
+        'test.jpg',
+        photo(lcd: lcd, width: width),
+        [],
+      );
+      expect(result.value, isNull, reason: '$lcd width $width');
+      expect(result.tier, Tier.low);
+      expect(result.issue, ScanIssue.segmentsUnconfirmed);
+    }
+  });
+
+  test('engine failure is reported even when segments were seen', () async {
+    final result = await scanner.readMeter(
+      'test.jpg',
+      photo(lcd: '000007', width: 574),
+      [],
+    );
+    expect(result.value, isNull);
+    expect(result.issue, ScanIssue.engineUnavailable);
+  });
+
+  test('pre-processed OCR that agrees with the segments is accepted', () async {
+    respond = (image) => image['type'] == 'bitmap'
+        ? recognised('000007', top: 160)
+        : {'text': '', 'blocks': []};
+    final result = await scanner.readMeter(
+      'test.jpg',
+      photo(lcd: '000007', width: 574),
+      [],
+    );
+    expect(inputs, ['file', 'bitmap']);
+    expect(result.value, '000007');
+    expect(result.fromSegments, isTrue);
+    expect(result.tier, isNot(Tier.low));
+  });
+
+  group('preprocessDisplay', () {
+    img.Image fixture() =>
+        img.decodePng(File('test/fixtures/lcd-000007.png').readAsBytesSync())!;
+    double whiteShare(img.Image image) {
+      var white = 0;
+      for (final p in image) {
+        expect(p.r == 0 || p.r == 255, isTrue);
+        if (p.r == 255) white++;
       }
-    },
-  );
+      return white / (image.width * image.height);
+    }
+
+    test('outputs pure black and white at OCR width', () {
+      final out = preprocessDisplay(fixture());
+      expect(out.width, inInclusiveRange(1000, 1600));
+      expect(whiteShare(out), greaterThan(.5));
+    });
+
+    test('inverted displays come out as dark digits on white', () {
+      final out = preprocessDisplay(img.invert(fixture()));
+      expect(whiteShare(out), greaterThan(.5));
+    });
+  });
 
   test('faint display cannot be accepted as a four-digit suffix', () async {
     final result = await scanner.readMeter(

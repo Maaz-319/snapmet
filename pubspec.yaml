@@ -1,7 +1,7 @@
 name: snapmeter
 description: An offline-first digital meter reading app for Android.
 publish_to: none
-version: 1.2.0+3
+version: 1.2.1+4
 environment:
   sdk: ^3.12.0
 dependencies:

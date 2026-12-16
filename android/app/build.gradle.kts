@@ -24,6 +24,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            // R8 strips ML Kit internals it loads by reflection, which made
+            // every text-recognition call crash in release builds.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

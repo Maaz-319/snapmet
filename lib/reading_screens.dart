@@ -204,6 +204,10 @@ class _ReviewPageState extends State<ReviewPage> {
           'Numbers may be outside the box',
           'Move the large display digits into the frame. Keep barcodes and printed labels out of it.',
         ),
+        ScanIssue.segmentsUnconfirmed => (
+          'Digits seen but not confirmed',
+          'Move closer, avoid glare and fill the box with the display digits. Then take another photo.',
+        ),
         ScanIssue.textOnly => (
           'No complete meter reading found',
           'The scanner saw text, but not a full reading. Move closer and fit all display digits inside the box.',

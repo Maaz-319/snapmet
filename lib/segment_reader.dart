@@ -27,7 +27,8 @@ class _Ink {
   int get(int x, int y) => data[y * w + x];
 }
 
-({int low, int high, int split}) _levels(
+/// Robust dark/bright levels and an Otsu split for rows [y0, y1) of [gray].
+({int low, int high, int split}) grayLevels(
   Uint8List gray,
   int w,
   int y0,
@@ -320,7 +321,7 @@ SegmentResult? readSevenSegment(img.Image input) {
   }
   // A horizontal frame can join all digits into a single blob. Also try
   // bands just inside opposite edges, for either display polarity.
-  final levels = _levels(gray, w, 0, h);
+  final levels = grayLevels(gray, w, 0, h);
   for (final dark in [true, false]) {
     var last = -1;
     for (var y = 0; y < h; y++) {
@@ -342,7 +343,7 @@ SegmentResult? readSevenSegment(img.Image input) {
   final votes = <String, ({int count, double best})>{};
   for (final (y0, y1) in bands) {
     final height = y1 - y0;
-    final l = _levels(gray, w, y0, y1);
+    final l = grayLevels(gray, w, y0, y1);
     if (l.high - l.low < 14) continue;
     final step = math.max(5, ((l.high - l.low) * .09).round());
     final candidatesHere = <String, double>{};

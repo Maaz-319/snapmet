@@ -121,7 +121,7 @@ class _ScanFlowState extends State<ScanFlow> with WidgetsBindingObserver {
       );
       created = CameraController(
         back.isEmpty ? devices.first : back.first,
-        ResolutionPreset.high,
+        ResolutionPreset.veryHigh,
         enableAudio: false,
       );
       await created.initialize();
